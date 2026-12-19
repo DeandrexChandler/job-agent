@@ -17,13 +17,13 @@ Python: commands below say `python3`. Use `python_cmd` from `profile/preferences
 ## Guard (first, every run)
 
 1. **Lock.** `python3 scripts/run_state.py lock --dir <workspace>/state/run.lock --stale-hours <schedule.lock_stale_hours or 3>`. Exit 3 means another run is active: end with one line saying so. A lock older than the limit is from a hung run; the script replaces it and says so, and you note it in the log. Release it with `run_state.py unlock` as your last action, including when you stop early.
-2. **Preflight.** `python3 scripts/run_state.py preflight --log <workspace>/state/run-log.md` (macOS checks for a locked screen). Then make your first browser call. A locked screen, or a browser that does not attach, means `run_state.py blocked --log <workspace>/state/run-log.md --cause "<short cause>"` and stop. Never ask for a password. If it prints `"notify": true` (the second blocked run in a row), send its `banner` with `notify.py`; otherwise send nothing.
+2. **Preflight.** `python3 scripts/run_state.py preflight --log <workspace>/state/run-log.md --browser-mode <browser.mode>` (macOS checks for a locked screen; skipped in `dedicated` mode, whose Chrome works with the screen locked). Then make your first browser call. A locked screen, or a browser that does not attach, means `run_state.py blocked --log <workspace>/state/run-log.md --cause "<short cause>"` and stop. Never ask for a password. If it prints `"notify": true` (the second blocked run in a row), send its `banner` with `notify.py`; otherwise send nothing.
 
 ## Loop
 
 1. **Scan** with `job-scan`.
 2. **Gate** with `job-gate`. Show the queue and the cut report. In an interactive session with `auto_submit: false`, continue without waiting. With `auto_submit: true`, ask the user to confirm the queue first unless they started the run unattended on purpose.
-   Then take this run's batch: `python3 ../job-gate/scripts/apply_queue.py --queue <workspace>/state/queue.json next --limit <browser.max_forms_per_run or 10>`. Only `QUEUED` entries come back: `FILLED` ones wait for the user, `WAIT-REFERRAL` ones wait for the referral, `NEEDS YOU` ones wait for the user, `DROPPED` ones never return. Entries past the limit stay queued for the next run. Before opening a posting, list pages and reuse a tab already open for that req.
+   Then take this run's batch: `python3 ../job-gate/scripts/apply_queue.py --queue <workspace>/state/queue.json next --limit <browser.max_forms_per_run or 10>`. Only `QUEUED` entries come back (and `IN PROGRESS` ones a night run left, first): `FILLED` ones wait for the user, `WAIT-REFERRAL` ones wait for the referral, `NEEDS YOU` ones wait for the user, `DROPPED` ones never return. Entries past the limit stay queued for the next run. Before opening a posting, list pages and reuse a tab already open for that req.
 3. **Fan out.** Every applier needs its OWN browser connection, so agents never share a selected tab.
    - Claude Code: if the `job-applier` subagent exists (`~/.claude/agents/job-applier.md`, installed by setup), start one per queue item in the background. It brings its own chrome-devtools MCP connection. If it does not exist, process the queue one job at a time yourself or with a single subagent; never run parallel fills over one shared MCP connection.
    - Other agents: give each parallel worker its own chrome-devtools MCP process (`--autoConnect`, or `--browser-url` in dedicated mode). If the runtime cannot do that, run jobs one after another.
@@ -52,9 +52,34 @@ Python: commands below say `python3`. Use `python_cmd` from `profile/preferences
    - two blocked runs in a row (the guard above).
    Rejections, receipts, near misses, terms to confirm and parked forms send nothing extra; they go in the run report and the log. Build the lines with `python3 scripts/run_state.py banner --ready "<Company Role>"... --genai "<the same name for a GenAI-flagged form>" --alert "<Assessment from Company, due Nov 12>"`. Banners name forms only: no pay, counts, coverage or terms, no quotes or apostrophes, under 150 characters. Send each banner text with `notify.py`. Your final message starts with exactly those lines: `READY: <banner>` or `NOTHING READY`, then `ALERT: <banner>` per alert, then one counts line (cards scanned, passes, forms ready, receipts). Append the run summary to `state/run-log.md` (time, cards and window, passes, cuts by gate with near misses, forms filled and what the read-back fixed, `NEEDS YOU` items, terms to confirm, receipts logged, status changes with deadlines), then release the lock.
 
+## Night modes
+
+`/job-agent:run scan`, `one` and `wrapup` (each may add `dry-run`) run one part of the loop and exit. The night runner, `scripts/night.py`, starts each as its own `claude -p` process, so every process starts with a blank context and reads its state from the workspace. Each ends with one final line that `night.py` reads: `RESULT: <kind> <short detail>`. Without a mode, run the full loop above.
+
+**Models.** `night.py` runs every process on Sonnet. Only the tailoring subagent and the writer subagents use Opus (`model: opus` on the Agent tool).
+
+**`scan`.** Guard (lock and preflight, as above). Run `job-scan`, then `job-gate`, which writes the queue. No tailoring, no filling. Release the lock and print `RESULT: scanned <number of passes> passes`.
+
+**`one`.** Guard. Then take ONE entry:
+1. An `IN PROGRESS` entry first (`apply_queue.py list --state "IN PROGRESS"`): find its tab by the URL in its state with `list_pages` (open that URL in a new tab if it is gone) and continue from its read-back file, `state/submissions/<job_key>.json`, keeping what is already filled.
+2. Otherwise `apply_queue.py next --limit 1`, passing each known portal host as `--known-host <host>`: for each distinct `apply_url` host of the `QUEUED` entries, `python3 ../portal-auth/scripts/portal_creds.py known <host> --tracker <csv_path>` exits 0 when it is known. Nothing comes back: release the lock and print `RESULT: none`.
+
+Once the job's tab is open, mark it `apply_queue.py set ... --state "IN PROGRESS: <tab url>"`, so a process cut off by the usage limit resumes it. Then:
+- **Tailor** by starting ONE subagent with the Agent tool and `model: opus` that runs `tailor-resume` only (files only, no browser). Wait for it, then check its PDF with `resume_gate.py --verify` yourself. Skip this when the read-back file already names a resume that passes.
+- **Fill** yourself with `apply-fill`, through this session's own browser connection. Do not start a `job-applier` subagent: there is one process per job, so nothing is shared.
+- **Written answers** in `written_answers: writer` mode: one Opus writer subagent per form (`your-voice`), with all of that form's questions together, as in step 3; paste its answers yourself.
+- **Sign-in walls** through `portal-auth`, within the user's settings (credential mode is on for this user). If you decline or cannot do a step, the job parks.
+- **Parked is a normal result.** Set the entry to `NEEDS YOU: <reason>`, notify per `notify.parked`, release the lock and print `RESULT: parked <reason>`. Never retry a parked job in the same night.
+- Run the read-back of step 4 and follow the `auto_submit` rules and every guardrail in `apply-fill` (daily cap, GenAI flag never auto-submits, pre-submit read-back). A posting that fails the gates with the full description in hand is `DROPPED: <reason>`.
+- Track it as in step 5. The entry must leave `IN PROGRESS` before you exit, or the next `one` resumes it: after a submit, `apply_queue.py remove --receipt <id>` when the receipt is already in, else `set --state FILLED --note "submitted <time>, waiting for receipt"` (wrapup's receipt step removes it). Then release the lock and print one of `RESULT: submitted <company role>`, `RESULT: filled <company role>` (left at the final control), `RESULT: parked <reason>`, `RESULT: dropped <reason>` or `RESULT: none`.
+
+**`wrapup`.** Guard. Receipts and `status-sync` and the tracker audit (step 5), outreach when `outreach.enabled` is true (step 6b), then the summary, parked list and banner of steps 7 to 9. Add the night's totals from `state/night-<YYYY-MM-DD>.jsonl` (one JSON line per process): jobs run, submitted, parked with their reasons, total `cost_usd`, any usage-limit waits, and any `Mac slept at` lines. Release the lock. The final message starts with the READY, ALERT or NOTHING READY lines as in step 9.
+
 ## Running every N hours
 
-The interval is `schedule.every_hours` in preferences (default 3 when the schedule is enabled; 0 or missing means no schedule, so say so and offer to set one). Read it and use it as `N` below; the examples show N=3.
+**Nightly at 3:00 (macOS).** Use the night runner instead of a plain `claude -p "/job-agent:run"`: it runs `scan`, then `one` per job until 09:00 (a job already started may finish), the queue is empty or `caps.daily_submit_cap` is reached, waits out usage limits that reset before 09:00, then runs `wrapup`. A launchd agent (`~/Library/LaunchAgents/com.job-agent.nightly.plist`, 03:00) calls `~/.job-agent/run.sh`, which runs `caffeinate -s -i python3 <plugin path>/skills/job-run/scripts/night.py --workspace ~/.job-agent`. Both files live in the workspace and point at the installed plugin, never at a clone under `~/Documents`: macOS blocks launchd from `~/Documents`, so a script there fails with EPERM. The `night.py` docstring holds the exact `run.sh` and plist. Each process is logged to `state/night-<date>.jsonl` and `state/nightly.log`. Use `browser.mode: dedicated`, so no prompt waits and a locked screen does not block. Wake the Mac before the run with `sudo pmset repeat wakeorpoweron MTWRFSU 02:55:00`.
+
+**Every N hours.** The interval is `schedule.every_hours` in preferences (default 3 when the schedule is enabled; 0 or missing means no schedule, so say so and offer to set one). Read it and use it as `N` below; the examples show N=3.
 
 Claude Code:
 - In a session: `/loop <N>h /job-agent:run` (for example `/loop 3h /job-agent:run`) repeats while the session is open.

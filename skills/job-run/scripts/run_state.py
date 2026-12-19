@@ -5,8 +5,10 @@
         exit 0: lock taken (prints whether a stale lock from a hung run was replaced)
         exit 3: another run holds a fresh lock; end this run with one line
   run_state.py unlock  --dir state/run.lock
-  run_state.py preflight [--log state/run-log.md]
-        exit 0 when the screen is unlocked; exit 4 logs "BLOCKED: screen locked"
+  run_state.py preflight [--log state/run-log.md] [--browser-mode main|dedicated]
+        exit 0 when the screen is unlocked; exit 4 logs "BLOCKED: screen locked".
+        With --browser-mode dedicated the screen check is skipped: the
+        dedicated Chrome works with the screen locked.
   run_state.py blocked --log state/run-log.md --cause "Chrome did not attach"
         logs "BLOCKED: <cause>"; prints notify=yes when the previous entry was
         also BLOCKED (two in a row is the only blocked case that pings)
@@ -145,6 +147,7 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--stale-hours", type=float, default=3)
     p = sub.add_parser("preflight")
     p.add_argument("--log")
+    p.add_argument("--browser-mode", default="main")
     p = sub.add_parser("blocked")
     p.add_argument("--log", required=True)
     p.add_argument("--cause", required=True)
@@ -166,6 +169,9 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"unlocked": True}))
         return 0
     if args.cmd == "preflight":
+        if args.browser_mode == "dedicated":
+            print(json.dumps({"screen_locked": None, "skipped": "dedicated browser works with the screen locked"}))
+            return 0
         locked = screen_locked()
         if locked:
             res = record_blocked(Path(args.log).expanduser(), "screen locked") if args.log else {"blocked": "screen locked"}

@@ -5,7 +5,9 @@ import json
 import sys
 import tempfile
 import unittest
+from io import StringIO
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills" / "job-run" / "scripts"))
 
@@ -43,6 +45,16 @@ class Blocked(unittest.TestCase):
     def test_ioreg_parse(self):
         self.assertTrue(rs.screen_locked_from_ioreg('| "IOConsoleUsers" = ({"CGSSessionScreenIsLocked"=Yes,"kCGSSessionOnConsoleKey"=Yes})'))
         self.assertFalse(rs.screen_locked_from_ioreg('{"kCGSSessionOnConsoleKey"=Yes}'))
+
+
+class Preflight(unittest.TestCase):
+    def test_dedicated_mode_skips_the_locked_screen_check(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(rs, "screen_locked", return_value=True), \
+                mock.patch("sys.stdout", new=StringIO()):
+            log = str(Path(d) / "run-log.md")
+            self.assertEqual(rs.main(["preflight", "--log", log]), 4)
+            self.assertEqual(rs.main(["preflight", "--log", log, "--browser-mode", "dedicated"]), 0)
+            self.assertEqual(len(rs.entries(Path(log))), 1)
 
 
 class Banner(unittest.TestCase):
