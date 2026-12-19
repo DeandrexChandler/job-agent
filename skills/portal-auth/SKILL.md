@@ -27,6 +27,16 @@ portal_accounts:
 
 Setup asks once about each setting. A setting being true allows a step; it does not force you to do it.
 
+## Night runs (credential mode on)
+
+When `credential_mode` is true, check the host first: `python3 scripts/portal_creds.py known <host> --tracker <csv_path>`. It prints JSON and never a password. A host counts as known when it has a keychain entry, an entry in `state/portals.json`, or a tracker row whose link has that exact host (Workday hosts are per company). Use `portal_accounts.email` everywhere.
+
+- **Known, `has_password: true`:** Keychain password (Credential mode step 1). If it is rejected, a password reset (step 3).
+- **Known, `has_password: false`** (the user made the account by hand): SSO, then a browser-saved login, then a password reset (`allow_password_reset`), which stores a fresh keychain password with `portal_creds.py new`. Never create a second account.
+- **Unknown (exit 1):** SSO, then a browser-saved login, then create an account (`allow_create`).
+
+Email verification codes and links come from Gmail (see Codes and links). A CAPTCHA always parks. If you decline any step, park and return; the night runner takes the next job.
+
 ## Default flow
 
 Try these in this exact order. Skip a step whose setting is false, that the portal does not offer, or whose provider account is not signed in to this Chrome. Try each step at most once per job. If a step is tried and does not get you in, go to the next step.

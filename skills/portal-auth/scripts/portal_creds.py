@@ -18,6 +18,9 @@ Commands:
                                  generate a strong password, store it, print nothing secret
   copy DOMAIN [--clear-after 20] put the password on the clipboard, clear it later
   list                           print the index
+  known DOMAIN [--tracker CSV]   exit 0 and print {"known": true, "source", "has_password"} when
+                                 the host has a keychain entry, an index entry, or a tracker row
+                                 whose link has that host; else exit 1 with {"known": false}
 
 Install: pip install keyring
 """
@@ -25,6 +28,7 @@ Install: pip install keyring
 from __future__ import annotations
 
 import argparse
+import csv
 import datetime as dt
 import json
 import os
@@ -116,6 +120,33 @@ def lookup(domain: str, kr=None) -> tuple[str, str] | None:
     return (email, pw) if pw else None
 
 
+def known(domain: str, tracker: str | None = None, kr=None) -> dict:
+    """Is this host one where the user already has an account? Never returns a password."""
+    entry = load_index().get(domain)
+    if entry:
+        has_pw = False
+        if kr is None:
+            try:
+                import keyring as kr  # type: ignore
+            except ImportError:
+                kr = None
+        if kr is not None and entry.get("email"):
+            try:
+                has_pw = bool(kr.get_password(SERVICE_PREFIX + domain, entry["email"]))
+            except Exception:  # no usable keyring backend: treat as no password
+                has_pw = False
+        return {"known": True, "source": "keychain" if has_pw else "index", "has_password": has_pw}
+    if tracker and Path(tracker).exists():
+        with open(tracker, newline="", encoding="utf-8") as fh:
+            for row in csv.DictReader(fh):
+                try:
+                    if normalize_domain((row.get("link") or "").strip()) == domain:
+                        return {"known": True, "source": "tracker", "has_password": False}
+                except ValueError:
+                    continue
+    return {"known": False}
+
+
 def clipboard_commands() -> tuple[list[str], list[str]] | None:
     """(copy command reading stdin, clear command) for this OS."""
     if sys.platform == "darwin":
@@ -160,6 +191,9 @@ def main(argv: list[str] | None = None) -> int:
     p_copy.add_argument("domain")
     p_copy.add_argument("--clear-after", type=int, default=20)
     sub.add_parser("list")
+    p_known = sub.add_parser("known")
+    p_known.add_argument("domain")
+    p_known.add_argument("--tracker", help="tracker CSV; a row whose link has this host counts")
     args = ap.parse_args(argv)
 
     if args.cmd == "list":
@@ -167,6 +201,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     domain = normalize_domain(args.domain)
+    if args.cmd == "known":
+        result = known(domain, args.tracker)
+        print(json.dumps(result))
+        return 0 if result["known"] else 1
     if args.cmd == "has":
         return 0 if lookup(domain) else 1
     if args.cmd == "email":
