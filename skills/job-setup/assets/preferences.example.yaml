@@ -92,12 +92,6 @@ sources:
     use_open_tab: false  # true: scan in a JobRight feed tab you keep open, instead of opening one. Never a second feed tab
     force_most_recent: true  # each scan switches its own tab's feed to Most Recent when JobRight shows another sort (changes the sort on your JobRight account)
     min_match: 0         # skip postings under this JobRight match percent (0: never skip; match is used for ordering either way)
-  simplify:
-    enabled: true        # the public Simplify / Pitt CSC internship list on GitHub, read after JobRight
-    listings_url: https://raw.githubusercontent.com/SimplifyJobs/Summer2027-Internships/dev/.github/scripts/listings.json
-    categories: [Software, Software Engineering, AI/ML/Data]   # also: Product, Quant, Hardware
-    backlog_days: 20     # /job-agent:run backlog loads still-open listings Simplify added in the last N days
-    backlog_per_run: 20  # backlog listings moved into each run's scan until the backlog is empty
   indeed:
     enabled: true        # fallback, used when the Indeed MCP connector is available
     queries:

@@ -25,8 +25,8 @@ Rules, in order (preferences keys in brackets):
      exclude_title_words, role_fit]
   2. linkedin-only apply link is cut
   3. term: a stated term must match [term]; no stated term follows [term_missing]
-  4. freshness (skipped for backlog items, and for every item while freshness.reposts is keep, this fork's
-     default; reposts are then only flagged): first seen within [freshness.first_seen_hours] (default
+  4. freshness (skipped while freshness.reposts is keep, this fork's default; reposts are then only
+     flagged): first seen within [freshness.first_seen_hours] (default
      max_posting_age_days x 24) AND the employer's own publish date within
      [freshness.employer_max_days]. Either too old = REPOST
   5. location and work mode [locations, remote_ok, work_mode.remote_requires_prestige]
@@ -235,17 +235,13 @@ def gate_one(job: dict, prefs: dict, now: dt.datetime) -> dict:
     seen_hours = float(fresh.get("first_seen_hours") or (float(prefs.get("max_posting_age_days") or 3) * 24))
     employer_days = fresh.get("employer_max_days")
     seen = _time(job.get("first_seen")) or jobright_meta.first_seen(str(job.get("id") or ""))
-    backlog = bool(job.get("backlog"))  # Simplify backlog: old by design, still open; skip both freshness checks
-    if backlog:
-        entry["backlog"] = True
-        flags.append("backlog")
     # freshness.reposts: keep (this fork's default) treats a reposted or long-open posting as fine to apply to:
     # internship postings stay open for months, and the tracker and Gmail checks already stop a second application.
     keep_reposts = str(fresh.get("reposts") or "keep").lower() != "cut"
     is_repost = seen is not None and now - seen > dt.timedelta(hours=seen_hours)
-    if is_repost and keep_reposts and not backlog:
+    if is_repost and keep_reposts:
         flags.append(f"repost (first seen {fmt_time(seen)})")
-    skip_fresh = backlog or keep_reposts
+    skip_fresh = keep_reposts
     if not skip_fresh and job.get("source") not in exempt and is_repost:
         return out("cut", "repost", f"REPOST: first seen {fmt_time(seen)}, over {seen_hours:g}h ago")
     published = _time(job.get("employer_published"))
