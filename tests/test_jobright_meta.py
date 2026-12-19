@@ -2,6 +2,8 @@
 
 import datetime as dt
 import json
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -54,6 +56,44 @@ class NextData(unittest.TestCase):
         got = jm.next_data("\n" + json.dumps(data))
         self.assertEqual((got["publish_time"], got["original_url"], got["match_score"]),
                          ("2026-11-20 17:47:43", "https://x.example/jobs/1", 77.8))
+
+
+def _tag(data):
+    return '<script id="__NEXT_DATA__" type="application/json">' + json.dumps(data) + "</script>"
+
+
+# The same pages the NextData tests read, plus rounding ties and the regex fallback's score.
+NEXT_DATA_CASES = [
+    _tag({"props": {"pageProps": {"job": {"publishTime": "2026-11-06 14:05:00",
+                                          "originalUrl": "https://boards.example.com/acme/jobs/123?gh_src=x&a=b"}}}}),
+    '<script id="__NEXT_DATA__">{"publishTime":"2026-11-06 01:00:00","originalUrl":"https:\\/\\/x.example\\/j?a=1\\u0026b=2"'
+    "</script>",
+    "<html></html>",
+    _tag({"props": {"pageProps": {"dataSource": {"displayScore": 95.5758, "rankDesc": "Strong Match",
+                                                 "jobResult": {"publishTime": "2026-11-20 02:47:00"}}}}}),
+    "\n" + json.dumps({"props": {"pageProps": {"dataSource": {"displayScore": 77.76, "rankDesc": "Good Match",
+                                                             "jobResult": {"publishTime": "2026-11-20 17:47:43",
+                                                                           "originalUrl": "https://x.example/jobs/1"}}}}}),
+    _tag({"props": {"pageProps": {"dataSource": {"displayScore": 77.25, "rankDesc": "Good Match"}}}}),
+    _tag({"props": {"pageProps": {"dataSource": {"displayScore": 0.15}}}}),
+    '{"props":{"pageProps":{"dataSource":{"displayScore":88.06,"originalUrl":"https://y.example/a"',
+]
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not on PATH")
+class CardsScriptMatchesPython(unittest.TestCase):
+    """skills/job-scan/scripts/jobright_cards.js parses __NEXT_DATA__ the same way as next_data()."""
+
+    def test_same_fields_as_next_data(self):
+        js = (Path(jm.__file__).parent / "jobright_cards.js").read_text(encoding="utf-8")
+        parse = js.split("// parse:start", 1)[1].split("// parse:end", 1)[0]
+        prog = (parse + "\nconst cases = JSON.parse(require('fs').readFileSync(0, 'utf8'));\n"
+                "process.stdout.write(JSON.stringify(cases.map(parseNextData)));\n"
+                # The whole file must still be one function expression for evaluate_script.
+                "new Function('return (' + " + json.dumps(js) + " + ')');\n")
+        got = subprocess.run(["node", "-e", prog], input=json.dumps(NEXT_DATA_CASES), capture_output=True,
+                             text=True, check=True).stdout
+        self.assertEqual(json.loads(got), [jm.next_data(h) for h in NEXT_DATA_CASES])
 
 
 class Window(unittest.TestCase):
