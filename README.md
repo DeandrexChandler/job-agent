@@ -31,15 +31,17 @@ job-agent reads new postings from your JobRight feed, builds a one-page resume f
 
 ## This fork
 
-Deandre's fork of [azizu06/job-agent](https://github.com/azizu06/job-agent) adds two things:
+Deandre's fork of [azizu06/job-agent](https://github.com/azizu06/job-agent) adds these:
 
+- **Night runner** (macOS). A launchd job starts at 3:00 and runs `skills/job-run/scripts/night.py`: one scan, then one job per fresh `claude -p` process, so no session's context grows across jobs. A job that hits a sign-in wall, an account step or a CAPTCHA parks and the next one starts. When the usage limit hits, it waits for the reset and goes on. No new job starts after 09:00; one already started may finish. Each process's cost goes to `~/.job-agent/state/night-<date>.jsonl`. See [Scheduling](docs/how-it-works.md#scheduling).
+- **Cheaper reads.** The gate reads postings from public job APIs (Greenhouse, Lever, Ashby, SmartRecruiters, JobPosting page data) before it opens a browser, and screens out postings that plainly rule you out. The scan reads only the few fields it needs from each JobRight card. One form audit call replaces field-by-field snapshot read-backs. Filling runs on Sonnet; tailoring and written answers stay on Opus. The posting reader and screen are adapted from [pqthangv/AutoInternshipClaude](https://github.com/pqthangv/AutoInternshipClaude) (MIT).
 - **Resume modes.** `resume_mode: rewrite` (default) rewords your bullets toward each posting; `select_only` only picks and orders bullets you wrote and fails any reworded one. `skills_mode: stretch` (default) lets Skills rows list posting skills your master lacks and logs each to `~/.job-agent/interview-prep/skills-to-learn.md`; bullets never claim tools you have not used. Each job's before and after is in `~/.job-agent/reviews/`.
 - **Recruiter outreach drafts** (`outreach`). After each run it finds the university recruiter and an alum or engineer at each company by web search and writes LinkedIn notes and follow-up DMs to `~/.job-agent/outreach/<date>.md`. You send them yourself; it never opens LinkedIn.
 
 Install this fork from its local folder instead of the upstream marketplace:
 
 ```bash
-claude plugin marketplace add ~/code/projects/job-agent && claude plugin install job-agent@job-agent
+claude plugin marketplace add ~/Documents/code/projects/job-agent && claude plugin install job-agent@job-agent
 ```
 
 ## Setup

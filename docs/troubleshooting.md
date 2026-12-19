@@ -14,6 +14,11 @@ Common problems during runs and how to fix them.
 | Auto-allow clicks nothing | Grant Accessibility to the Python path that `enable` printed, and set Chrome's language to English |
 | No resume PDF, only a `.md` or `.tex` file | Install `tectonic` and PyMuPDF (`pip install pymupdf`). Without them the agent hands you the source file and cannot run the layout gate |
 | A form shows "needs corrections" after filling | The portal ignored a field. The agent re-reads every field before it calls a form ready; if it flags one, fix it by hand |
+| `state/nightly.log` says "Operation not permitted" | macOS blocks launchd from running anything under `~/Documents`. Point `~/.job-agent/run.sh` and the plist at the installed plugin, not a clone there. See the [night runner](how-it-works.md#night-runner-macos) |
+| The night summary says `Mac slept at <time>` | The Mac went to sleep during the run. Keep it plugged in with the lid open, run `sudo pmset repeat wakeorpoweron MTWRFSU 02:55:00` once, and make sure `run.sh` uses `caffeinate -s -i` |
+| The night run hit the usage limit | Expected on long nights. `night.py` reads the reset time and waits when it is before 09:00, then resumes the job it was on. A later reset ends the night; the next night does the wrap-up. Check `state/night-<date>.jsonl` for the waits |
+| Runs stop with `BLOCKED` when the screen is locked | Locking only blocks the main-Chrome mode. Use the [separate profile](how-it-works.md#a-separate-profile-alternative) with `browser.mode: dedicated`, which keeps working with the screen locked |
+| No job passes the gate in night runs (`prior_check_failed`) | Headless `claude -p` may not load the Gmail connector, and the prior-application check fails closed. Set `prior_check.sources: [tracker]` for night runs. The tracker still catches jobs job-agent sent, but not ones you applied to by hand, so log those in the tracker |
 | Most jobs park as `Needs you: sign-in` | Sign in to Google in that Chrome, and keep Sign in with Google allowed in setup. Workday needs one account per company |
 
 First-time install problems (missing `node` or `python3`, JobRight sign-in) are in [getting-started.md](getting-started.md#if-something-goes-wrong).
