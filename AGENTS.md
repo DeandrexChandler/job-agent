@@ -25,6 +25,7 @@ Before step 1, check the prerequisites yourself: `node --version` (20.19 or late
 | `skills/apply-fill` | Fill one application in its own tab and stop at Submit |
 | `skills/job-run` | Run the loop, one subagent per job, then re-verify and track |
 | `skills/tracker` | CSV, Notion or Sheets tracker plus Gmail receipts |
+| `skills/recruiter-outreach` | Find recruiters and alumni by web search and draft LinkedIn notes the user sends by hand |
 | `skills/status-sync` | Update statuses from assessment, interview, offer and rejection emails |
 | `skills/portal-auth` | Sign in to the user's job-portal accounts with SSO or a browser-saved login; optional credential mode for the rest |
 

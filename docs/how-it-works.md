@@ -20,7 +20,7 @@ The README is the short version. This page has the detail: each skill, the brows
 | --- | --- | --- |
 | Setup | `job-setup` | Writes your preferences and standing answers, records your master resume, attaches to Chrome, captures your JobRight feed |
 | Scan | `job-scan` | Reads your JobRight "Most Recent" feed down to the last card it saw. Falls back to the Indeed MCP connector |
-| Gate | `job-gate` | Filters by title and role fit, term, pay floor, location, freshness (it cuts reposts by first-seen and the employer's own posting date) and caps. Checks that you have not applied to that req already and stops the job if that check cannot run. Keeps the best one or two roles per company and holds jobs waiting on a referral |
+| Gate | `job-gate` | Reads each posting from the job site's public job API first (Greenhouse, Lever, Ashby, SmartRecruiters, or JobPosting data in the page) and opens the browser only when that fails. Screens out postings that plainly rule you out (a start date before your term, graduate-only, part-time only, an active clearance). Filters by title and role fit, term, pay floor, location, freshness (it cuts reposts by first-seen and the employer's own posting date) and caps. Checks that you have not applied to that req already and stops the job if that check cannot run. Keeps the best one or two roles per company and holds jobs waiting on a referral |
 | Tailor | `tailor-resume` | Copies your master, picks the best entries and bullets, reports keyword coverage before and after, asks you about missing terms |
 | Fill | `apply-fill` | Fills the form in its own tab with real clicks and typing, uploads the resume, checks every field |
 | Sign in | `portal-auth` | Tries Sign in with Google, then Microsoft, then LinkedIn, then a login Chrome already saved. Otherwise it parks the job for you |
@@ -155,10 +155,31 @@ The trade-off: auto-submit saves you the review step, but a wrong answer, a bad 
 
 - Claude Code, in a session: `/loop 4h /job-agent:run` repeats while the session is open.
 - A local scheduled task, or cron with a headless CLI such as `claude -p` or `codex exec`. A cloud routine cannot reach your Chrome.
+- Nightly on a Mac: the [night runner](#night-runner-macos) below.
 
 Each run takes a lock, so two runs never overlap; a lock older than 3 hours is from a hung run and is replaced. A run fills at most `browser.max_forms_per_run` forms (default 10) and leaves the rest queued. A locked screen or a browser that does not attach logs `BLOCKED` and stops; two blocked runs in a row send you a notification. Each run ends with `READY: <forms>`, `ALERT: <assessment, interview or offer>` or `NOTHING READY`, and a notification goes out only for the first two.
 
 Walk-away runs on your main Chrome need auto-allow; the separate profile needs nothing. Headless runs need their tools pre-approved; the example allow-list is in [`skills/job-run/SKILL.md`](../skills/job-run/SKILL.md). Keep the computer on and awake while runs are due.
+
+### Night runner (macOS)
+
+`skills/job-run/scripts/night.py` runs job-agent by itself overnight as a chain of short `claude -p` processes. Each starts with a blank context and reads its state from the workspace:
+
+1. It starts the dedicated Chrome profile (`browser.mode: dedicated`, so no "Allow remote debugging?" prompt waits and a locked screen does not block).
+2. `/job-agent:run scan` scans JobRight, gates, writes the queue and exits.
+3. `/job-agent:run one` takes one job: tailor (Opus subagent), fill (Sonnet), written answers (Opus writer), form audit, submit within your caps, track, exit. It repeats while it is before 09:00, the queue has a job and `caps.daily_submit_cap` is not reached. A parked job is a normal result: the next `one` takes the next job. Each job is marked `IN PROGRESS` before its form opens, so a job cut off mid-fill is resumed first, even after 09:00.
+4. `/job-agent:run wrapup` syncs receipts and statuses, drafts outreach and writes the morning summary.
+
+When a process stops on the usage limit, `night.py` reads the reset time from its output. A reset before 09:00: it sleeps until then and reruns the same step. A reset at or after 09:00: it stops, and the next night does the wrap-up. A limit message with no readable time: it retries every 30 minutes until 09:00.
+
+Every process adds one line to `state/night-<date>.jsonl`: mode, job, exit, duration, `cost_usd`, tokens, and whether it hit the limit. Short lines go to `state/nightly.log`. The wrap-up summary adds the night's totals.
+
+Set it up:
+
+- A launchd agent, `~/Library/LaunchAgents/com.job-agent.nightly.plist`, starts `~/.job-agent/run.sh` at 3:00. That script runs `caffeinate -s -i python3 <installed plugin>/skills/job-run/scripts/night.py --workspace ~/.job-agent`. The exact `run.sh` and plist are in the `night.py` docstring.
+- Keep both pointed at the installed plugin (`~/.claude/plugins/cache/...`), never at a clone under `~/Documents`: macOS blocks launchd from `~/Documents`, and the run fails with "Operation not permitted".
+- Wake the Mac before the run, once: `sudo pmset repeat wakeorpoweron MTWRFSU 02:55:00`.
+- Leave the Mac plugged in with the lid open. `caffeinate` keeps it awake during the run. If it slept anyway, the summary says `Mac slept at <time>`, from `pmset -g log`.
 
 ## Trackers
 

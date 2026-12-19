@@ -58,6 +58,14 @@ Your profile, resumes, tracker and run logs live in `~/.job-agent/` on your comp
 
 Yes. The agent drives the Chrome on your computer, so runs need it on, awake and signed in. A cloud agent cannot reach your Chrome. On a Mac, walk-away runs also need the auto-allow helper.
 
+## Does it run while I sleep?
+
+On a Mac, yes, with the [night runner](how-it-works.md#night-runner-macos). launchd starts it at 3:00 and it applies to one job at a time, each in a fresh Claude process. A job that needs you parks and the next one starts. If the usage limit hits, it waits for the reset and goes on. No new job starts after 09:00, and you wake up to a summary. Keep the Mac plugged in with the lid open, use the separate Chrome profile, and run `sudo pmset repeat wakeorpoweron MTWRFSU 02:55:00` once so it wakes for the run.
+
+## What happens with Workday accounts at night?
+
+Workday needs one account per company. With the optional credential mode on, the agent signs in to a portal you already have an account on (any host in your tracker or `state/portals.json`), creates an account where you have none, resets a password it does not have, and enters emailed codes from Gmail. Passwords are made and stored by `portal_creds.py` in your OS keychain and pasted through the clipboard, which clears after 20 seconds, so the agent never sees one and none reaches chat or logs. A CAPTCHA always parks the job, and so does any step the agent declines. The run moves on to the next job.
+
 ## Does it only do internships?
 
 No. Set `seniority` to internship, new-grad, junior, mid or senior, set your pay floor per hour or per year, and list the titles you want. The examples use internships because the author is a student.

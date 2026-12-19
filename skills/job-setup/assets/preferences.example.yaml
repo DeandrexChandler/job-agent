@@ -54,7 +54,8 @@ companies_to_skip:
   - Example Corp
 
 max_posting_age_days: 3  # measured from the date the agent first saw the posting
-freshness:               # two checks; failing either cuts the posting as REPOST
+freshness:               # two checks; failing either cuts the posting as REPOST (only when reposts: cut)
+  reposts: keep          # keep: reposted or long-open postings still go through (flagged); internships stay open for months | cut: upstream behavior
   # first_seen_hours: 24 # overrides max_posting_age_days. JobRight ids carry their first-seen time
   employer_max_days: 2   # the employer's own publish date (Ashby publishedAt, Greenhouse first_published, Workday postedOn)
   exempt_sources: []     # extra sources whose drops are days old by design, for example a newsletter
@@ -68,6 +69,17 @@ caps:
 python_cmd: python3     # set by setup: python3 on macOS and Linux, py -3 on Windows
 master_resume: ~/.job-agent/resumes/master.md   # set by setup
 resume_format: markdown  # markdown | latex
+resume_mode: rewrite      # rewrite: rewords your bullets toward each posting (wording, length, posting keywords); facts stay yours | select_only: only picks and orders bullets you wrote, never rewords
+resume_min_fill: 95      # line fill percent the gate wants on tailored copies (95 in rewrite mode, 0 in select_only)
+general_min_fill: 0      # line fill percent for your general resume, which is never reworded. 0: not judged
+skills_mode: stretch     # stretch: Skills rows may list posting skills your master does not; each one is logged to interview-prep/skills-to-learn.md | truthful: only skills in your master
+
+outreach:                # recruiter and alumni DM drafts. The agent never opens or acts on LinkedIn; you send every message
+  enabled: true
+  school: San Diego State University   # alumni search
+  per_day: 8             # most drafts written per day, best fits first
+  per_company: 2         # people per company: one recruiter, one engineer or alum
+  voice: casual, short, no buzzwords   # how the drafts should sound
 
 prior_check:             # before a posting passes: has the user applied to this req already?
   fail_closed: true      # a check that cannot run means not a pass this run
@@ -78,6 +90,8 @@ sources:
     enabled: true
     feed_url: ""         # paste the URL of your JobRight recommendations page sorted by Most Recent
     use_open_tab: false  # true: scan in a JobRight feed tab you keep open, instead of opening one. Never a second feed tab
+    force_most_recent: true  # each scan switches its own tab's feed to Most Recent when JobRight shows another sort (changes the sort on your JobRight account)
+    min_match: 0         # skip postings under this JobRight match percent (0: never skip; match is used for ordering either way)
   indeed:
     enabled: true        # fallback, used when the Indeed MCP connector is available
     queries:

@@ -1,0 +1,13 @@
+{
+  "id": "744000012345678",
+  "name": "Software Developer Intern",
+  "refNumber": "SR-77",
+  "releasedDate": "2026-12-16T12:00:00.000Z",
+  "company": {"identifier": "Globex", "name": "Globex Corporation"},
+  "location": {"city": "Denver", "region": "CO", "country": "us", "remote": false, "hybrid": false},
+  "jobAd": {"sections": {
+    "companyDescription": {"title": "Company Description", "text": "<p>We make things.</p>"},
+    "jobDescription": {"title": "Job Description", "text": "<p>This is a part-time position during the school year.</p>"},
+    "qualifications": {"title": "Qualifications", "text": "<ul><li>Python</li></ul>"}
+  }}
+}
