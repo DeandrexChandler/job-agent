@@ -23,7 +23,8 @@ Scan item fields the gate reads (all optional except company and title):
 Rules, in order (preferences keys in brackets):
   1. title: target roles, role-fit cut words with title overrides, excluded words  [target_roles,
      exclude_title_words, role_fit]
-  2. linkedin-only apply link is cut
+  2. linkedin-only apply link is cut; then fetch_posting.py's screen: skip is cut with its quote,
+     check passes with a screen_check flag for the agent to judge
   3. term: a stated term must match [term]; no stated term follows [term_missing]
   4. freshness (skipped while freshness.reposts is keep, this fork's default; reposts are then only
      flagged): first seen within [freshness.first_seen_hours] (default
@@ -216,6 +217,14 @@ def gate_one(job: dict, prefs: dict, now: dt.datetime) -> dict:
         if when and when < now:
             return out("cut", "event_over", f"event was {fmt_time(when)}")
         return out("pass", why="event: fill the RSVP, never submit", state=apply_queue.QUEUED, never_submit=True)
+
+    # eligibility screen from fetch_posting.py: skip is a cut, check is a flag for the agent
+    why_quotes = _words(job.get("screen_why"))
+    if job.get("screen") == "skip":
+        return out("cut", "screen", why_quotes[0] if why_quotes else "posting rules you out")
+    if job.get("screen") == "check":
+        entry["screen_check"] = why_quotes
+        flags.append("screen check: " + (why_quotes[0] if why_quotes else "see JD"))
 
     # 3. term
     term = str(prefs.get("term") or "").strip()

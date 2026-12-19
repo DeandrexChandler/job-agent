@@ -189,6 +189,19 @@ class ReferralsGenAIEvents(unittest.TestCase):
         legacy["skip_if_genai_banned"] = True
         self.assertEqual(gate.genai_mode(legacy), "skip")
 
+    def test_screen_skip_is_cut_with_quote_and_check_is_flagged(self):
+        quote = "Must be pursuing a PhD in Computer Science."
+        res = gate.run([job(screen="skip", screen_why=[quote, "second"])], prefs(), [], apply_queue.empty(), NOW)
+        self.assertEqual(res["cuts"]["screen"][0]["why"], quote)
+        self.assertIn(f"screen: 1\n  - Acme Software Engineer Intern: {quote}", gate.report(res))
+        r = gate.gate_one(job(screen="check", screen_why=["Some evening hours may be required."]), prefs(), NOW)
+        self.assertEqual(r["decision"], "pass")
+        self.assertEqual(r["entry"]["screen_check"], ["Some evening hours may be required."])
+        self.assertIn("screen check: Some evening hours may be required.", r["entry"]["flags"])
+        r = gate.gate_one(job(screen="ok", screen_why=[]), prefs(), NOW)
+        self.assertEqual(r["decision"], "pass")
+        self.assertNotIn("screen_check", r["entry"])
+
     def test_events_are_passes_never_submitted(self):
         r = gate.gate_one(job(kind="event", title="Info session RSVP", event_date="2026-11-20T18:00:00Z"), prefs(), NOW)
         self.assertEqual(r["decision"], "pass")
