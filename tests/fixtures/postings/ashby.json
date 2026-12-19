@@ -1,0 +1,11 @@
+{
+  "apiVersion": "1",
+  "jobs": [
+    {"id": "11111111-2222-3333-4444-555555555555", "title": "Other Role", "location": "Remote", "publishedAt": "2026-12-01T00:00:00Z", "descriptionPlain": "x"},
+    {"id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", "title": "Software Engineering Intern (Summer 2027)",
+     "location": "New York, NY", "secondaryLocations": [{"location": "Boston, MA"}],
+     "workplaceType": "Hybrid", "isRemote": false, "publishedAt": "2026-12-18T15:00:00.000Z",
+     "descriptionHtml": "<p>Ship features.</p>", "descriptionPlain": "Ship features.\nMust be available for 6 months.",
+     "compensation": {"compensationTierSummary": "$50 - $60 per hour"}}
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "id": 4012345,
+  "internal_job_id": 3011111,
+  "requisition_id": "REQ-1042",
+  "title": "Software Engineer Intern, Summer 2027",
+  "company_name": "Acme Robotics",
+  "location": {"name": "San Francisco, CA (Hybrid)"},
+  "first_published": "2026-12-17T09:30:00-05:00",
+  "updated_at": "2026-12-18T10:00:00-05:00",
+  "content": "&lt;p&gt;Build robot software.&lt;/p&gt;&lt;h3&gt;Minimum Qualifications&lt;/h3&gt;&lt;ul&gt;&lt;li&gt;Pursuing a Bachelor&amp;#39;s in CS&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;Please do not use generative AI tools to write your application answers.&lt;/p&gt;",
+  "pay_input_ranges": [{"min_cents": 4500, "max_cents": 5500, "currency_type": "USD", "title": "Hourly"}],
+  "questions": [
+    {"label": "First Name", "required": true, "fields": [{"name": "first_name", "type": "input_text"}]},
+    {"label": "Why  Acme?", "required": true, "fields": [{"name": "question_1", "type": "textarea"}]},
+    {"label": "Resume", "required": false, "fields": [{"name": "resume", "type": "input_file"}]},
+    {"label": "tracking", "required": false, "fields": [{"name": "t", "type": "input_hidden"}]}
+  ]
+}

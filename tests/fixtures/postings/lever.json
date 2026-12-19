@@ -1,0 +1,11 @@
+{
+  "id": "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0",
+  "text": "Backend Engineer Intern",
+  "categories": {"location": "Austin, TX", "allLocations": ["Austin, TX", "Remote - US"], "commitment": "Internship"},
+  "workplaceType": "remote",
+  "createdAt": 1797638400000,
+  "descriptionPlain": "Work on APIs.",
+  "lists": [{"text": "Requirements", "content": "<li>Active TS/SCI clearance required.</li>"}],
+  "additionalPlain": "We are an equal opportunity employer.",
+  "salaryRange": {"currency": "USD", "interval": "per-hour-wage", "min": 40, "max": 48}
+}
