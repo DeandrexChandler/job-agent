@@ -26,6 +26,8 @@ class ParseLimit(unittest.TestCase):
         cases = {
             "5-hour limit reached ∙ resets 3am": at(3, 0, 20),  # 3am already passed at 03:00: next day
             "You've hit your limit · resets 5am": at(5),
+            "You've hit your 5-hour limit · resets 6:20am (America/Los_Angeles) · out of usage credits": at(6, 20),
+            "You've hit your weekly limit · resets 5am": at(5),
             "Your limit will reset at 5:30 AM": at(5, 30),
             "Usage limit hit. Resets at 5:00 AM.": at(5),
             "resets at 5:00 PM": at(17),
