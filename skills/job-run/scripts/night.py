@@ -74,7 +74,7 @@ RESET_PAD = dt.timedelta(minutes=2)
 UNKNOWN_RETRY = dt.timedelta(minutes=30)
 MAX_FAILS = 2  # `one` runs in a row with no RESULT line and no limit: something is broken, stop
 
-LIMIT_RE = re.compile(r"usage limit|limit reached|hit your limit|limit will reset|\bresets? at \d", re.I)
+LIMIT_RE = re.compile(r"usage limit|limit reached|hit your (?:[\w-]+ )?limit|limit will reset|\bresets? at \d", re.I)
 EPOCH_RE = re.compile(r"limit reached\|(\d{9,})", re.I)
 CLOCK_RE = re.compile(r"\bresets?(?: at)?\s+(\d{1,2})(?::(\d{2}))?\s*([ap]\.?m\.?)?(?:\s*\(([A-Za-z_]+(?:/[A-Za-z_+-]+)+)\))?", re.I)
 RESULT_RE = re.compile(r"^\s*RESULT:\s*(\w+).*$", re.M)
@@ -275,6 +275,8 @@ class Night:
                "limit_hit": reset is not None,
                "reset_at": reset.isoformat() if isinstance(reset, dt.datetime) else reset,
                "result_line": line}
+        if not line:  # keep why a run ended without a RESULT line
+            rec["error_text"] = " ".join("\n".join([text, "" if data else stdout, stderr]).split())[-300:]
         self.log(rec)
         cost = f"${rec['cost_usd']:.2f}" if isinstance(rec["cost_usd"], (int, float)) else "cost unknown"
         self.say(f"{mode}: exit {code}, {rec['duration_s']:.0f}s, {cost}, "
