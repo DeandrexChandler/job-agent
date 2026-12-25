@@ -6,6 +6,7 @@ The README is the short version. This page has the detail: each skill, the brows
 - [Your data](#your-data)
 - [The master resume](#the-master-resume)
 - [Browser](#browser)
+- [AutoInternship extension](#autointernship-extension-optional)
 - [Safety rules](#safety-rules)
 - [Portal sign-in](#portal-sign-in)
 - [Auto-submit](#auto-submit)
@@ -112,6 +113,24 @@ If you want the agent isolated from your main browser, ask your agent to "start 
 
 There are no prompts, but you sign in to JobRight, Gmail and your job sites once in that window. While it runs, any program on your computer can control that profile through the port.
 
+## AutoInternship extension (optional)
+
+[AutoInternship](https://github.com/pqthangv/AutoInternshipClaude) (by pqthangv, MIT) is a Chrome extension that fills saved answers into a form. With it, the agent presses **Fill with AutoInternship** on each step and fills only what is left. Without it, the agent fills everything as before.
+
+Use a copy pinned to commit `c9f6b4f` (its `autointernship/` folder) and update it only on purpose:
+
+1. Put the folder at `~/.job-agent/autointernship`.
+2. In the job-agent Chrome (the [separate profile](#a-separate-profile-alternative)), open `chrome://extensions`.
+3. Turn on **Developer mode**, click **Load unpacked** and choose that folder. You do this once.
+
+Before each night, the [night runner](#night-runner-macos) builds the extension's profile from your standing answers and loads it with `ext_profile.py --push`. To do it by hand, with that Chrome open:
+
+```
+python3 skills/apply-fill/scripts/ext_profile.py --push
+```
+
+No resume is stored in the extension: the agent uploads the tailored PDF itself, and audits every answer before Submit, including the ones the extension filled.
+
 ## Safety rules
 
 The agent will never:
@@ -202,7 +221,7 @@ Add the Gmail MCP to any of them and the agent finds receipt emails, then moves 
 | Google Sheets | Tracker as a sheet |
 | Indeed | A second job source when JobRight is off, empty or blocked |
 
-Other requirements: `pip install keyring` for credential-mode passwords. On Linux, the clipboard helpers need `wl-copy` (Wayland) or `xclip`.
+Other requirements: `pip install keyring` for credential-mode passwords. On Linux, the clipboard helpers (SMS codes, `portal_creds.py copy`) need `wl-copy` (Wayland) or `xclip`.
 
 ## Development
 

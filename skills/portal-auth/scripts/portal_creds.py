@@ -4,9 +4,9 @@
 Passwords live only in the OS credential store through the `keyring` package
 (macOS Keychain, Windows Credential Manager, Secret Service on Linux). They
 are never written to files, never printed, and never passed on the command
-line. The agent moves a password into a form by copying it to the clipboard
-(`copy`) and pasting into the focused field, so it never enters the chat or
-logs. The clipboard is cleared after a few seconds.
+line. The agent fills a form with `type`, which sends the secret straight to
+the box over Chrome DevTools, so it never enters the chat or logs. `copy` puts
+a password on the clipboard (cleared after a few seconds) for the user.
 
 A non-secret index at <workspace>/state/portals.json records which domains
 have an entry, the email used, and dates.
@@ -17,6 +17,11 @@ Commands:
   new DOMAIN --email E [--length 20] [--no-symbols]
                                  generate a strong password, store it, print nothing secret
   copy DOMAIN [--clear-after 20] put the password on the clipboard, clear it later
+  type DOMAIN --field password|email|answer:N --selector CSS --tab URL_FRAGMENT [--port 9333]
+                                 type into the one tab whose URL has the fragment; its https
+                                 host must be DOMAIN or a subdomain of it
+  new-answers DOMAIN [--count 3] [--replace]
+                                 store random security-question answers, print nothing secret
   list                           print the index
   known DOMAIN [--tracker CSV]   exit 0 and print {"known": true, "source", "has_password"} when
                                  the host has a keychain entry, an index entry, or a tracker row
@@ -32,6 +37,7 @@ import csv
 import datetime as dt
 import json
 import os
+import re
 import secrets
 import shutil
 import string
@@ -41,6 +47,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 SERVICE_PREFIX = "job-agent:"
+ANSWERS_PREFIX = "job-agent-answers:"
 SYMBOLS = "!#%+-=?@_"
 
 
@@ -177,6 +184,116 @@ def copy_to_clipboard(secret: str, clear_after: int) -> None:
     subprocess.Popen(sleeper, **kwargs)
 
 
+def new_answers(domain: str, count: int = 3, replace: bool = False, kr=None) -> int:
+    """Random security-question answers 1..count. Returns how many were written."""
+    kr = kr or _keyring()
+    written = 0
+    for i in range(1, count + 1):
+        if replace or not kr.get_password(ANSWERS_PREFIX + domain, str(i)):
+            answer = "".join(secrets.choice(string.ascii_lowercase) for _ in range(12))
+            kr.set_password(ANSWERS_PREFIX + domain, str(i), answer)
+            written += 1
+    return written
+
+
+class Refused(Exception):
+    """Messages are fixed text plus domain and host names, never a secret."""
+
+
+INPUT_TYPES = {"password": ["password"], "email": ["email", "text"], "answer": ["text", "password"]}
+
+# Finds the one visible match through open shadow roots and same-origin frames, focuses and selects it.
+FIND_JS = """((sel, types) => {
+  const hits = [], cross = [];
+  const shown = el => el.getClientRects().length > 0 &&
+    el.ownerDocument.defaultView.getComputedStyle(el).visibility !== 'hidden';
+  const walk = root => {
+    for (const el of root.querySelectorAll(sel)) if (shown(el)) hits.push(el);
+    for (const el of root.querySelectorAll('*')) {
+      if (el.shadowRoot) walk(el.shadowRoot);
+      if ((el.tagName === 'IFRAME' || el.tagName === 'FRAME') && shown(el)) {
+        if (el.contentDocument) walk(el.contentDocument); else cross.push(el.src);
+      }
+    }
+  };
+  delete window.__jaBox;
+  walk(document);
+  const el = hits[0];
+  const ok = hits.length === 1 && el.tagName === 'INPUT' && types.includes(el.type) && !el.disabled && !el.readOnly;
+  if (ok) { window.__jaBox = el; el.focus(); el.select(); }
+  return {count: hits.length, ok: ok, cross: cross};
+})"""
+
+CHECK_JS = """(() => {
+  let a = document.activeElement;
+  for (;;) {
+    const next = a && ((a.shadowRoot && a.shadowRoot.activeElement) ||
+      (a.contentDocument && a.contentDocument.activeElement));
+    if (!next) break;
+    a = next;
+  }
+  const box = window.__jaBox;
+  return {href: location.href, focused: !!box && a === box, type: box ? box.type : ''};
+})()"""
+
+LENGTH_JS = "(() => { const n = window.__jaBox ? window.__jaBox.value.length : -1; delete window.__jaBox; return n; })()"
+
+
+def host_allowed(url: str, domain: str) -> bool:
+    """https only, and the credential's host or a subdomain of it (never a sibling)."""
+    u = urlparse(url)
+    host = (u.hostname or "").rstrip(".")
+    return u.scheme == "https" and (host == domain or host.endswith("." + domain))
+
+
+def _secret_for(domain: str, field: str, kr=None) -> str:
+    if field == "email":
+        value = load_index().get(domain, {}).get("email")
+    elif field == "password":
+        value = (lookup(domain, kr) or (None, None))[1]
+    else:
+        value = (kr or _keyring()).get_password(ANSWERS_PREFIX + domain, field.split(":")[1])
+    if not value:
+        raise Refused(f"no stored {field} for {domain}")
+    return value
+
+
+def type_secret(domain: str, field: str, selector: str, fragment: str, port: int = 9333, kr=None, cdp=None) -> None:
+    if not re.fullmatch(r"password|email|answer:[1-9][0-9]*", field):
+        raise Refused("--field must be password, email or answer:N")
+    if cdp is None:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "job-setup" / "scripts"))
+        import cdp
+    tabs = [t for t in cdp.pages(port) if t.get("type") == "page" and fragment in t.get("url", "")]
+    if not fragment or len(tabs) != 1:
+        raise Refused(f"need exactly one tab whose URL contains the --tab fragment, found {len(tabs)}")
+
+    def check_host(url: str) -> None:
+        if not host_allowed(url, domain):
+            raise Refused(f"refused: the tab is on {urlparse(url).hostname!r}, not https on {domain}")
+
+    check_host(tabs[0]["url"])
+    kind = field.split(":")[0]
+    secret = _secret_for(domain, field, kr)
+    with cdp.Page(tabs[0]["webSocketDebuggerUrl"]) as page:
+        page.send("Emulation.setFocusEmulationEnabled", {"enabled": True})  # the tab may be in the background
+        found = page.evaluate(f"{FIND_JS}({json.dumps(selector)}, {json.dumps(INPUT_TYPES[kind])})")
+        if found["count"] == 0 and found["cross"]:
+            hosts = ", ".join(sorted({urlparse(src).hostname or "unknown" for src in found["cross"]}))
+            raise Refused(f"no box found; it may be in a cross-origin frame ({hosts}), which cannot be typed into")
+        if found["count"] != 1:
+            raise Refused(f"need exactly one visible match for the selector, found {found['count']}")
+        if not found["ok"]:
+            raise Refused(f"the match is not an editable input of type {' or '.join(INPUT_TYPES[kind])}")
+        state = page.evaluate(CHECK_JS)  # again, immediately before typing
+        check_host(state["href"])
+        if not state["focused"] or state["type"] not in INPUT_TYPES[kind]:
+            raise Refused("the box lost focus or changed before typing")
+        page.send("Input.insertText", {"text": secret})
+        if page.evaluate(LENGTH_JS) != len(secret):
+            raise Refused("typed, but the box does not hold the whole value (length limit or page script)")
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -190,6 +307,16 @@ def main(argv: list[str] | None = None) -> int:
     p_copy = sub.add_parser("copy")
     p_copy.add_argument("domain")
     p_copy.add_argument("--clear-after", type=int, default=20)
+    p_type = sub.add_parser("type")
+    p_type.add_argument("domain")
+    p_type.add_argument("--field", required=True, help="password, email or answer:N")
+    p_type.add_argument("--selector", required=True)
+    p_type.add_argument("--tab", required=True, help="part of the tab's URL")
+    p_type.add_argument("--port", type=int, default=9333)
+    p_ans = sub.add_parser("new-answers")
+    p_ans.add_argument("domain")
+    p_ans.add_argument("--count", type=int, default=3)
+    p_ans.add_argument("--replace", action="store_true")
     sub.add_parser("list")
     p_known = sub.add_parser("known")
     p_known.add_argument("domain")
@@ -201,6 +328,21 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     domain = normalize_domain(args.domain)
+    if args.cmd == "type":
+        try:
+            type_secret(domain, args.field, args.selector, args.tab, args.port)
+        except Refused as exc:
+            print(exc, file=sys.stderr)
+            return 1
+        except Exception as exc:  # browser or keychain errors can echo what was sent: name only
+            print(f"type failed ({type(exc).__name__}; details withheld)", file=sys.stderr)
+            return 1
+        print(f"typed {args.field} for {domain} (not shown)")
+        return 0
+    if args.cmd == "new-answers":
+        written = new_answers(domain, args.count, args.replace)
+        print(f"{written} new answers stored for {domain}, {args.count - written} existing kept (not shown)")
+        return 0
     if args.cmd == "known":
         result = known(domain, args.tracker)
         print(json.dumps(result))

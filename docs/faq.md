@@ -64,7 +64,7 @@ On a Mac, yes, with the [night runner](how-it-works.md#night-runner-macos). laun
 
 ## What happens with Workday accounts at night?
 
-Workday needs one account per company. With the optional credential mode on, the agent signs in to a portal you already have an account on (any host in your tracker or `state/portals.json`), creates an account where you have none, resets a password it does not have, and enters emailed codes from Gmail. Passwords are made and stored by `portal_creds.py` in your OS keychain and pasted through the clipboard, which clears after 20 seconds, so the agent never sees one and none reaches chat or logs. A CAPTCHA always parks the job, and so does any step the agent declines. The run moves on to the next job.
+Workday needs one account per company. With the optional credential mode on, the agent signs in to a portal you already have an account on (any host in your tracker or `state/portals.json`), creates an account where you have none, resets a password it does not have, and enters emailed codes from Gmail. Passwords are made and stored by `portal_creds.py` in your OS keychain and typed by it straight into the form over Chrome DevTools, so the agent never sees one and none reaches chat or logs. Security-question answers are random secrets handled the same way. A CAPTCHA always parks the job, and so does any step the agent declines. The run moves on to the next job.
 
 ## Does it only do internships?
 

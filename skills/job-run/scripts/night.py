@@ -2,10 +2,12 @@
 """Night runner: drive job-run as a chain of short `claude -p` processes. Standard library only.
 
   night.py --workspace ~/.job-agent [--stop 09:00] [--claude /opt/homebrew/bin/claude]
-           [--dry-run] [--max-jobs N]
+           [--dry-run] [--max-jobs N] [--model claude-sonnet-5-6] [--effort medium]
 
 Flow:
   1. Start the dedicated Chrome (launch_chrome.py, browser.port) when browser.mode is dedicated.
+     Then, when <workspace>/autointernship exists, ext_profile.py --push loads the
+     profile into the AutoInternship extension (60 s limit; a failure is only logged).
   2. `/job-agent:run scan`: scan, gate, write state/queue.json.
   3. `/job-agent:run one` again and again while all hold:
        - now is before --stop, or the queue has an IN PROGRESS entry (one run after
@@ -17,8 +19,9 @@ Flow:
      A `one` that prints `RESULT: none` ends the loop.
   4. `/job-agent:run wrapup`: receipts, status sync, outreach, morning summary.
 
-Every process runs on Sonnet with cwd = workspace, `--output-format json` and
-`--permission-mode auto`; the tailoring and writer subagents inside `one` pick Opus.
+Every process runs on Sonnet 5.6 at medium effort (--model, --effort) with cwd =
+workspace, `--output-format json` and `--permission-mode auto`; the tailoring and
+writer subagents inside `one` pick Opus.
 
 Usage limit: when a process stops on the limit, its reset time is read from the
 output. Reset before the stop time: sleep until reset + 2 minutes and rerun the
@@ -69,6 +72,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SKILLS = HERE.parent.parent
 LAUNCH_CHROME = SKILLS / "job-setup" / "scripts" / "launch_chrome.py"
+EXT_PROFILE = SKILLS / "apply-fill" / "scripts" / "ext_profile.py"
+EXT_TIMEOUT_S = 60
 PROC_TIMEOUT_S = 2 * 3600  # a hung process must not eat the whole night
 RESET_PAD = dt.timedelta(minutes=2)
 UNKNOWN_RETRY = dt.timedelta(minutes=30)
@@ -189,24 +194,26 @@ def sleeps_since(pmset_log: str, start: dt.datetime) -> list[dt.datetime]:
     return out
 
 
-def subprocess_runner(cmd: list[str], cwd: Path, env: dict) -> tuple[int, str, str]:
+def subprocess_runner(cmd: list[str], cwd: Path, env: dict, timeout: int = PROC_TIMEOUT_S) -> tuple[int, str, str]:
     try:
         p = subprocess.run(cmd, cwd=str(cwd), env=env, capture_output=True, text=True,
-                           timeout=PROC_TIMEOUT_S, stdin=subprocess.DEVNULL)
+                           timeout=timeout, stdin=subprocess.DEVNULL)
         return p.returncode, p.stdout, p.stderr
     except subprocess.TimeoutExpired as exc:
         out = exc.stdout.decode(errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
-        return -1, out, f"timed out after {PROC_TIMEOUT_S}s"
+        return -1, out, f"timed out after {timeout}s"
     except OSError as exc:
         return -2, "", str(exc)
 
 
 class Night:
     def __init__(self, workspace: Path, stop_hhmm: str = "09:00", claude: str = "claude", dry_run: bool = False,
-                 max_jobs: int = 0, runner=subprocess_runner, clock=local_now, sleep=time.sleep, out=print):
+                 max_jobs: int = 0, runner=subprocess_runner, clock=local_now, sleep=time.sleep, out=print,
+                 model: str = "claude-sonnet-5-6", effort: str = "medium"):
         self.ws = workspace
         self.state = workspace / "state"
         self.claude, self.dry_run, self.max_jobs = claude, dry_run, max_jobs
+        self.model, self.effort = model, effort
         self.runner, self.clock, self.sleep, self.out = runner, clock, sleep, out
         self.start = clock()
         h, m = (int(x) for x in stop_hhmm.split(":"))
@@ -249,7 +256,7 @@ class Night:
 
     def run_mode(self, mode: str) -> dict:
         prompt = f"/job-agent:run {mode}" + (" dry-run" if self.dry_run else "")
-        cmd = [self.claude, "-p", prompt, "--model", "sonnet", "--output-format", "json", "--permission-mode", "auto"]
+        cmd = [self.claude, "-p", prompt, "--model", self.model, "--effort", self.effort, "--output-format", "json", "--permission-mode", "auto"]
         t0 = self.clock()
         code, stdout, stderr = self.runner(cmd, self.ws, self.env)
         now = self.clock()
@@ -304,17 +311,42 @@ class Night:
         except Exception:  # best effort only
             pass
 
+    def check_power(self) -> None:
+        # a Mac on battery can sleep mid-run and carry a process past the stop time
+        try:
+            text = subprocess.run(["pmset", "-g", "batt"], capture_output=True, text=True, timeout=60).stdout
+        except Exception:  # best effort only
+            return
+        if "Battery Power" in text:
+            self.say("warning: on battery power, the Mac may sleep mid-run")
+            self.log({"ts": self.clock().isoformat(), "mode": "power", "warning": "on battery power"})
+
+    def push_ext_profile(self, port) -> None:
+        ext_dir = self.ws / "autointernship"
+        if not ext_dir.is_dir():
+            return
+        code, out, err = self.runner([sys.executable, str(EXT_PROFILE), "--push", "--answers",
+                                      str(self.ws / "profile" / "standing-answers.yaml"),
+                                      "--ext-dir", str(ext_dir), "--port", str(port)],
+                                     self.ws, self.env, timeout=EXT_TIMEOUT_S)
+        lines = (out.strip() or err.strip()).splitlines()
+        line = lines[-1][-300:] if lines else ""
+        self.log({"ts": self.clock().isoformat(), "mode": "extension", "exit": code, "result_line": line})
+        self.say(line or f"ext profile: exit {code}")
+
     def main(self) -> int:
         self.say(f"night start, stop at {self.stop.isoformat()}" + (", dry run" if self.dry_run else ""))
+        self.check_power()
         browser = self.prefs.get("browser") or {}
         if browser.get("mode") == "dedicated":
-            code, out, err = self.runner([sys.executable, str(LAUNCH_CHROME), "--port", str(browser.get("port") or 9333)],
-                                         self.ws, self.env)
+            port = browser.get("port") or 9333
+            code, out, err = self.runner([sys.executable, str(LAUNCH_CHROME), "--port", str(port)], self.ws, self.env)
             note = (err or out).strip()[-300:]
             self.log({"ts": self.clock().isoformat(), "mode": "chrome", "exit": code, "result_line": note})
             if code != 0:
                 self.say(f"dedicated Chrome did not start: {note}")
                 return 1
+            self.push_ext_profile(port)
         if self.run_with_limit("scan") is None:
             return 0
         jobs = fails = after_stop = 0
@@ -350,9 +382,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--claude", default=shutil.which("claude") or "claude")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--max-jobs", type=int, default=0, help="0 means no limit")
+    ap.add_argument("--model", default="claude-sonnet-5-6")
+    ap.add_argument("--effort", default="medium", choices=["low", "medium", "high", "xhigh", "max"])
     args = ap.parse_args(argv)
     night = Night(Path(args.workspace).expanduser(), args.stop, args.claude, args.dry_run, args.max_jobs,
-                  out=lambda s: print(s, flush=True))
+                  out=lambda s: print(s, flush=True), model=args.model, effort=args.effort)
     return night.main()
 
 

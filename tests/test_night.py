@@ -124,9 +124,10 @@ class Loop(unittest.TestCase):
         self.set_queue("QUEUED", "QUEUED", "QUEUED")
         self.clock = FakeClock(NOW)
         self.calls = []
-        patcher = mock.patch.object(night.Night, "check_sleep", lambda self: None)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for name in ("check_sleep", "check_power"):
+            patcher = mock.patch.object(night.Night, name, lambda self: None)
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.addCleanup(self.tmp.cleanup)
 
     def set_queue(self, *states):
@@ -140,7 +141,7 @@ class Loop(unittest.TestCase):
             mode = cmd[2].split()[1]
             self.calls.append(cmd[2])
             self.assertEqual(cwd, self.ws)
-            self.assertEqual(cmd[3:5], ["--model", "sonnet"])
+            self.assertEqual(cmd[3:7], ["--model", "claude-sonnet-5-6", "--effort", "medium"])
             want, reply, minutes, after = steps.pop(0)
             self.assertEqual(mode, want)
             self.clock.t += dt.timedelta(minutes=minutes)
@@ -219,6 +220,50 @@ class Loop(unittest.TestCase):
             ("one", out("crashed again"), 5, None),
             ("wrapup", out("NOTHING READY"), 5, None),
         ])
+
+
+class Preflight(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.ws = Path(self.tmp.name)
+        (self.ws / "profile").mkdir()
+        (self.ws / "profile" / "preferences.yaml").write_text("browser:\n  mode: dedicated\n", encoding="utf-8")
+
+    def night(self, runner=None):
+        return night.Night(self.ws, runner=runner, clock=FakeClock(NOW), out=lambda s: None)
+
+    def records(self, n):
+        return [json.loads(l) for l in n.log_path.read_text(encoding="utf-8").splitlines()]
+
+    def test_extension_push_runs_before_the_scan_and_a_timeout_does_not_stop_the_night(self):
+        (self.ws / "autointernship").mkdir()
+        calls = []
+
+        def runner(cmd, cwd, env, **kw):
+            if cmd[1].endswith("launch_chrome.py"):
+                return 0, "up", ""
+            if cmd[1].endswith("ext_profile.py"):
+                calls.append(("ext", kw["timeout"]))
+                return -1, "", "timed out after 60s"
+            calls.append((cmd[2].split()[1], None))
+            return out("RESULT: scanned 0 passes")
+
+        n = self.night(runner)
+        with mock.patch.object(night.Night, "check_sleep", lambda s: None), \
+                mock.patch.object(night.Night, "check_power", lambda s: None):
+            self.assertEqual(n.main(), 0)
+        self.assertEqual(calls[:2], [("ext", 60), ("scan", None)])
+        ext = [r for r in self.records(n) if r["mode"] == "extension"]
+        self.assertEqual([(r["exit"], r["result_line"]) for r in ext], [(-1, "timed out after 60s")])
+
+    def test_battery_warning(self):
+        for text, want in (("Now drawing from 'Battery Power'", ["power"]), ("Now drawing from 'AC Power'", [])):
+            n = self.night()
+            n.log_path.unlink() if n.log_path.exists() else None
+            with mock.patch.object(night.subprocess, "run", return_value=mock.Mock(stdout=text)):
+                n.check_power()
+            self.assertEqual([r["mode"] for r in self.records(n)] if n.log_path.exists() else [], want)
 
 
 if __name__ == "__main__":
