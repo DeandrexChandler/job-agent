@@ -111,6 +111,94 @@ class PortalCredsTests(unittest.TestCase):
                                {"known": True, "source": "tracker", "has_password": False}])
         self.assertNotIn("S3cret", buf.getvalue())
 
+    SECRET = "S3cret-Value-123"
+
+    def run_type(self, url, field="password", domain="acme.example.com", **fake):
+        kr = FakeKeyring()
+        pc.store("acme.example.com", "user@example.com", self.SECRET, kr=kr)
+        pc.new_answers("acme.example.com", kr=kr)
+        cdp = FakeCDP(url, **fake)
+        out = io.StringIO()
+        with mock.patch.dict(sys.modules, {"keyring": kr, "cdp": cdp}), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = pc.main(["type", domain, "--field", field, "--selector", "input", "--tab", "example"])
+        for secret in kr.store.values():
+            self.assertNotIn(secret, out.getvalue())
+            self.assertNotIn(secret, "".join(cdp.expressions))
+        return code, cdp, out.getvalue()
+
+    def test_type_password_email_and_answer(self):
+        for url in ("https://acme.example.com/login", "https://sso.acme.example.com/x"):
+            code, cdp, _ = self.run_type(url)
+            self.assertEqual((code, cdp.typed), (0, [self.SECRET]))
+        code, cdp, _ = self.run_type("https://acme.example.com/", field="email", box="email")
+        self.assertEqual((code, cdp.typed), (0, ["user@example.com"]))
+        code, cdp, _ = self.run_type("https://acme.example.com/", field="answer:2", box="text")
+        self.assertEqual(code, 0)
+        self.assertRegex(cdp.typed[0], r"^[a-z]{12}$")
+
+    def test_type_refuses_other_hosts(self):
+        for url in ("https://other.example.com/", "https://example.com/", "https://evilacme.example.com/",
+                    "https://acme.example.com.evil.test/example", "http://acme.example.com/",
+                    "https://acme.example.com@evil.test/example"):
+            code, cdp, _ = self.run_type(url)
+            self.assertEqual((code, cdp.typed), (1, []), url)
+
+    def test_type_rechecks_host_before_typing(self):
+        code, cdp, _ = self.run_type("https://acme.example.com/", moved_to="https://evil.test/")
+        self.assertEqual((code, cdp.typed), (1, []))
+
+    def test_type_refuses_bad_box(self):
+        for fake in ({"box": "text"}, {"count": 2}, {"count": 0, "cross": ["https://frames.test/a"]}, {"tabs": 2}):
+            code, cdp, out = self.run_type("https://acme.example.com/", **fake)
+            self.assertEqual((code, cdp.typed), (1, []), fake)
+        self.assertIn("cross-origin frame (frames.test)", self.run_type(
+            "https://acme.example.com/", count=0, cross=["https://frames.test/a"])[2])
+
+    def test_type_hides_browser_errors(self):
+        code, _, out = self.run_type("https://acme.example.com/", boom=True)
+        self.assertEqual(code, 1)
+        self.assertIn("details withheld", out)
+
+    def test_new_answers_keeps_existing(self):
+        kr = FakeKeyring()
+        self.assertEqual(pc.new_answers("acme.example.com", kr=kr), 3)
+        first = dict(kr.store)
+        self.assertEqual(pc.new_answers("acme.example.com", kr=kr), 0)
+        self.assertEqual(kr.store, first)
+        self.assertEqual(pc.new_answers("acme.example.com", replace=True, kr=kr), 3)
+        self.assertNotEqual(kr.store, first)
+
+
+class FakeCDP:
+    """Stands in for the cdp module and its Page."""
+
+    def __init__(self, url, box="password", count=1, cross=(), tabs=1, moved_to=None, boom=False):
+        self.url, self.box, self.count, self.cross = url, box, count, list(cross)
+        self.tabs, self.moved_to, self.boom = tabs, moved_to, boom
+        self.typed, self.expressions = [], []
+
+    def pages(self, port):
+        return [{"type": "page", "url": self.url, "webSocketDebuggerUrl": "ws://127.0.0.1/x"}] * self.tabs
+
+    def Page(self, ws_url):
+        return contextlib.nullcontext(self)
+
+    def send(self, method, params):
+        if method == "Input.insertText":
+            if self.boom:
+                raise RuntimeError("failed to insert " + params["text"])
+            self.typed.append(params["text"])
+
+    def evaluate(self, expression):
+        self.expressions.append(expression)
+        if expression.startswith(pc.FIND_JS):
+            allowed = json.loads(expression[expression.rindex(", [") + 2:-1])
+            return {"count": self.count, "ok": self.box in allowed, "cross": self.cross}
+        if expression == pc.CHECK_JS:
+            return {"href": self.moved_to or self.url, "focused": True, "type": self.box}
+        return len(self.typed[-1])
+
 
 if __name__ == "__main__":
     unittest.main()

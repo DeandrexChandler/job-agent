@@ -70,6 +70,18 @@ eeo:
   pronouns: ""           # blank leaves the field empty unless required
 
 consent_boxes: tick_required_only   # tick_required_only | ask
+
+documents:               # file paths; uploaded only when a form requires or asks; empty means the job parks
+  transcript: ""
+  writing_sample: ""
+
+agreements:              # sign = the agent ticks the box and types your name, noted in the tracker; ask = the job parks
+  truth_statements: ask  # "the information is true"
+  arbitration: ask
+  nda: ask               # anything else binding (non-compete, IP assignment, fees) always parks
+
+references: []           # never invented; empty parks a form that requires one
+
 optional_sections: fill   # fill: optional websites, skills, languages and text boxes get real answers | skip
 
 # Quiz and screener picks are recorded in each form's read-back with the full

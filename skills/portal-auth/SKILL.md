@@ -18,7 +18,7 @@ portal_accounts:
   email: ""                  # defaults to contact.email in standing answers
   credential_mode: false     # optional, off by default; see Credential mode
   # The keys below apply only when credential_mode is true.
-  allow_sign_in: false       # type the email and paste a password stored in the OS keychain
+  allow_sign_in: false       # type the email and a password stored in the OS keychain
   allow_create: false        # create new portal accounts for the user
   allow_password_reset: false
   email_code_minutes: 10     # how far back to look for an emailed code
@@ -61,11 +61,11 @@ Only when Chrome itself has already filled both the email and the password field
 
 Many agents (including Claude) will refuse these steps under their own safety rules; when they do, the job parks for you.
 
-Credential mode covers every step that handles a secret or makes an account: typing or pasting a stored password, creating a portal account, resetting a password, and entering an email or SMS verification code. It runs only when `credential_mode: true`, and each part also needs its own setting. Order, after the default flow:
+Credential mode covers every step that handles a secret or makes an account: typing a stored password, creating a portal account, resetting a password, and entering an email or SMS verification code. It runs only when `credential_mode: true`, and each part also needs its own setting. Order, after the default flow:
 
-1. **Keychain password** (`allow_sign_in`). If `portal_creds.py has <host>` succeeds, type the email from `portal_creds.py email <host>`, paste the password (see Passwords), click Sign In. Never press Enter.
-2. **Create an account** (`allow_create`), only when no default step worked and there is no stored entry. Use the user's email and `portal_creds.py new <host> --email <email>` (add `--no-symbols` or `--length` if the page states rules); paste it into the password and confirm fields. Tick only the portal's own required account-terms box after reading it; leave marketing and data-sharing boxes unticked. Then verify the email (see Codes and links).
-3. **Reset a password** (`allow_password_reset`) when the stored password fails: Forgot Password, submit the email, open the reset link from Gmail in the same tab, `portal_creds.py new <host> --email <email>`, paste into new and confirm fields, save, sign in.
+1. **Keychain password** (`allow_sign_in`). If `portal_creds.py has <host>` succeeds, type the email and password (see Passwords), click Sign In. Never press Enter.
+2. **Create an account** (`allow_create`), only when no default step worked and there is no stored entry. Use the user's email and `portal_creds.py new <host> --email <email>` (add `--no-symbols` or `--length` if the page states rules); type it into the password and confirm fields. Tick only the portal's own required account-terms box after reading it; leave marketing and data-sharing boxes unticked. Then verify the email (see Codes and links).
+3. **Reset a password** (`allow_password_reset`) when the stored password fails: Forgot Password, submit the email, open the reset link from Gmail in the same tab, `portal_creds.py new <host> --email <email>`, type it into the new and confirm fields, save, sign in.
 4. **Verification codes** (see Codes and links), only as part of steps 1 to 3.
 
 With `credential_mode: false`, do none of these. Park instead.
@@ -81,9 +81,9 @@ Your own safety rules, or the user's tool settings, may stop you from typing pas
 
 ## Passwords (credential mode only)
 
-- Stored only in the OS keychain through `scripts/portal_creds.py` (Python `keyring`: macOS Keychain, Windows Credential Manager). One entry per portal host, for example `acme.wd5.myworkdayjobs.com`. The index `state/portals.json` holds hosts and emails only.
-- **Never print, log, echo or type a password into chat or a file.** Never pass it on a command line. To enter it: `python3 scripts/portal_creds.py copy <host>`, click the password field, paste with `press_key` (`Meta+V` on macOS, `Control+V` on Windows and Linux). The clipboard clears after 20 seconds. Verify only that the field is non-empty (an `evaluate_script` that returns the value's length).
-- Never reuse one password across portals.
+- Stored only in the OS keychain through `scripts/portal_creds.py` (Python `keyring`: macOS Keychain, Windows Credential Manager). Never reuse one across portals. One entry per portal host, for example `acme.wd5.myworkdayjobs.com`. The index `state/portals.json` holds hosts and emails only.
+- **Never print, log or echo a password or security answer, never put one in chat, a file or a command line, and never use the clipboard for one.** Enter passwords and email only with `python3 scripts/portal_creds.py type <host> --field password|email --selector '<css>' --tab <part of your tab's URL>`, once per box, confirm box included. It checks the tab's https host and the typed length itself. If it refuses or fails, park; do not enter the secret another way. Never read a typed value back; take a snapshot after typing only if the boxes typed into are masked.
+- **Security questions** (Brassring) are login secrets, not facts about the user: run `portal_creds.py new-answers <host> --count 3` (keeps existing ones), then `type` each with `--field answer:N`. Note which question got which N (never the answer) in `<workspace>/state/security-questions.md`. A question with no note: park.
 
 ## Codes and links (credential mode only)
 

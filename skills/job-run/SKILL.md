@@ -57,7 +57,9 @@ Python: commands below say `python3`. Use `python_cmd` from `profile/preferences
 
 `/job-agent:run scan`, `one` and `wrapup` (each may add `dry-run`) run one part of the loop and exit. The night runner, `scripts/night.py`, starts each as its own `claude -p` process, so every process starts with a blank context and reads its state from the workspace. Each ends with one final line that `night.py` reads: `RESULT: <kind> <short detail>`. Without a mode, run the full loop above.
 
-**Models.** `night.py` runs every process on Sonnet. Only the tailoring subagent and the writer subagents use Opus (`model: opus` on the Agent tool).
+**Models.** `night.py` runs every process on Sonnet 5.6 at medium effort (`--model`, `--effort` change them). Only the tailoring subagent and the writer subagents use Opus (`model: opus` on the Agent tool).
+
+**Extension.** In `dedicated` mode, when `<workspace>/autointernship/` exists, `night.py` pushes the standing answers into the AutoInternship extension (`../apply-fill/scripts/ext_profile.py --push`) before the scan; a failure is logged and the night goes on.
 
 **`scan`.** Guard (lock and preflight, as above). Run `job-scan`, then `job-gate`, which writes the queue. No tailoring, no filling. Release the lock and print `RESULT: scanned <number of passes> passes`.
 
@@ -74,7 +76,7 @@ Once the job's tab is open, mark it `apply_queue.py set ... --state "IN PROGRESS
 - Run the read-back of step 4 and follow the `auto_submit` rules and every guardrail in `apply-fill` (daily cap, GenAI flag never auto-submits, pre-submit read-back). A posting that fails the gates with the full description in hand is `DROPPED: <reason>`.
 - Track it as in step 5. The entry must leave `IN PROGRESS` before you exit, or the next `one` resumes it: after a submit, `apply_queue.py remove --receipt <id>` when the receipt is already in, else `set --state FILLED --note "submitted <time>, waiting for receipt"` (wrapup's receipt step removes it). Then release the lock and print one of `RESULT: submitted <company role>`, `RESULT: filled <company role>` (left at the final control), `RESULT: parked <reason>`, `RESULT: dropped <reason>` or `RESULT: none`.
 
-**`wrapup`.** Guard. Receipts and `status-sync` and the tracker audit (step 5), outreach when `outreach.enabled` is true (step 6b), then the summary, parked list and banner of steps 7 to 9. Add the night's totals from `state/night-<YYYY-MM-DD>.jsonl` (one JSON line per process): jobs run, submitted, parked with their reasons, total `cost_usd`, any usage-limit waits, and any `Mac slept at` lines. Release the lock. The final message starts with the READY, ALERT or NOTHING READY lines as in step 9.
+**`wrapup`.** Guard. When `tracker.backend` is `sheets` or `notion`, `one` may write only the local CSV, so copy it across: match on company plus req ID, append the CSV rows dated in the last 7 days that are missing there, and update those whose status moved forward (never move a status back). If that MCP is unavailable, say so in the log. Receipts and `status-sync` and the tracker audit (step 5), outreach when `outreach.enabled` is true (step 6b), then the summary, parked list and banner of steps 7 to 9. Add the night's totals from `state/night-<YYYY-MM-DD>.jsonl` (one JSON line per process): jobs run, submitted, parked with their reasons, total `cost_usd`, any usage-limit waits, and any `Mac slept at` lines. Release the lock. The final message starts with the READY, ALERT or NOTHING READY lines as in step 9.
 
 ## Running every N hours
 
