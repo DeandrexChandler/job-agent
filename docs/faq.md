@@ -52,7 +52,7 @@ It tries Sign in with Google, Microsoft or LinkedIn with an account already in y
 
 ## Where does my data go?
 
-Your profile, resumes, tracker and run logs live in `~/.job-agent/` on your computer. Passwords, if you turn on the optional credential mode, live only in your OS keychain. Nothing personal goes into this repo. Your agent's model provider sees what the agent reads, as with any agent task.
+Your profile, resumes, tracker and run logs live in `~/.job-agent/` on your computer. Passwords, if you turn on the optional credential mode, live only in your OS keychain. To see your accounts and copy a password on a Mac, run `python3 skills/portal-auth/scripts/portal_creds.py pick`. Nothing personal goes into this repo. Your agent's model provider sees what the agent reads, as with any agent task.
 
 ## Does my computer have to stay on?
 
