@@ -35,6 +35,11 @@ When `credential_mode` is true, check the host first: `python3 scripts/portal_cr
 - **Known, `has_password: false`** (the user made the account by hand): SSO, then a browser-saved login, then a password reset (`allow_password_reset`), which stores a fresh keychain password with `portal_creds.py new`. Never create a second account.
 - **Unknown (exit 1):** SSO, then a browser-saved login, then create an account (`allow_create`).
 
+- **`confirmed: false`:** the password was saved but the account may not exist yet. Create it with the stored password (`type`); run `new` only if there is none.
+- **`method`** is how the user got in last time: try that first.
+
+**Record every account.** As soon as an account exists or a sign-in works, whatever the method, run `python3 scripts/portal_creds.py record <host> --method password|google|microsoft|linkedin|browser|code --email <email> --url <sign-in page>`. This is the user's only list of where they have accounts. Never delete a keychain or index entry, even when a sign-up fails.
+
 Email verification codes and links come from Gmail (see Codes and links). A CAPTCHA always parks. If you decline any step, park and return; the night runner takes the next job.
 
 ## Default flow

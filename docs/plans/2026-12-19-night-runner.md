@@ -20,7 +20,7 @@ Borrowed from [pqthangv/AutoInternshipClaude](https://github.com/pqthangv/AutoIn
 | Usage limit | Wait for the reset when it lands before 09:00, then continue. |
 | Mac | MacBook Pro, plugged in, lid always open. Scheduled wake at 02:55 (`pmset repeat`, the user runs it). Stronger `caffeinate -s -i`. |
 | Nightly script | Runs from `~/.job-agent` and the installed plugin, never from `~/Documents` (macOS blocks launchd there: every 3:00 run since Dec 1 failed with EPERM). |
-| Accounts | Credential mode on. The agent may create portal accounts, sign in and enter email codes. Passwords only through `portal_creds.py` (keychain, clipboard paste); the agent never sees or stores one. Account email `deandrechan13@gmail.com`. CAPTCHAs always park. If Claude declines a step, the job parks and the run moves on. |
+| Accounts | Credential mode on. The agent may create portal accounts, sign in and enter email codes. Passwords only through `portal_creds.py` (keychain, clipboard paste); the agent never sees or stores one. Account email `<your email>`. CAPTCHAs always park. If Claude declines a step, the job parks and the run moves on. |
 | Known accounts | Any portal host in the tracker or `state/portals.json` counts as an account the user has. |
 | Models | Sonnet for scan, gate, filling and checks. Opus for tailoring and written answers. |
 | Posting reader | Port it, public documented endpoints only (repo rule: no private APIs). |
@@ -87,7 +87,7 @@ launchd 03:00 -> ~/.job-agent/run.sh -> caffeinate -s -i python3 <plugin>/skills
 
 ### Accounts at night
 
-- Preferences: `credential_mode: true`, `allow_sign_in`, `allow_create`, `allow_password_reset: true`, `email: deandrechan13@gmail.com`, email codes from Gmail. `pip install keyring`.
+- Preferences: `credential_mode: true`, `allow_sign_in`, `allow_create`, `allow_password_reset: true`, `email: <your email>`, email codes from Gmail. `pip install keyring`.
 - `portal-auth`: before the default flow, mark a host as known when the tracker or `state/portals.json` has it. A known host with no keychain entry (the user made it by hand) tries saved login, then password reset, which stores a fresh keychain password.
 - Passwords never enter chat, logs or files: `portal_creds.py new` and `copy` only, as today.
 - Check once whether `keyring` entries appear in the macOS Passwords app. If not, report it; they stay in Keychain Access under `job-agent:<host>`.

@@ -22,6 +22,10 @@ Commands:
                                  host must be DOMAIN or a subdomain of it
   new-answers DOMAIN [--count 3] [--replace]
                                  store random security-question answers, print nothing secret
+  record DOMAIN --method password|google|microsoft|linkedin|browser|code --email E [--url U]
+                                 note how the user signs in, once the account really exists
+  pick                           for the user (macOS): choose an account from a list; copies its
+                                 password for 60 seconds and opens the site
   list                           print the index
   known DOMAIN [--tracker CSV]   exit 0 and print {"known": true, "source", "has_password"} when
                                  the host has a keychain entry, an index entry, or a tracker row
@@ -35,6 +39,7 @@ from __future__ import annotations
 import argparse
 import csv
 import datetime as dt
+import importlib.util
 import json
 import os
 import re
@@ -109,13 +114,63 @@ def save_index(data: dict) -> None:
 
 
 def store(domain: str, email: str, password: str, kr=None) -> None:
+    """Save a password. The one it replaces stays under "<email> (previous)": a reset may not go through."""
     kr = kr or _keyring()
+    old = kr.get_password(SERVICE_PREFIX + domain, email)
+    if old and old != password:
+        kr.set_password(SERVICE_PREFIX + domain, email + " (previous)", old)
     kr.set_password(SERVICE_PREFIX + domain, email, password)
+    update_entry(domain, email=email, method="password", confirmed=False)
+
+
+def update_entry(domain: str, **fields) -> None:
     data = load_index()
-    entry = data.get(domain, {"created": dt.date.today().isoformat()})
-    entry.update({"email": email, "updated": dt.date.today().isoformat()})
-    data[domain] = entry
+    today = dt.date.today().isoformat()
+    data[domain] = {"created": today, **data.get(domain, {}), **fields, "updated": today}
     save_index(data)
+
+
+METHODS = {
+    "password": "password",
+    "google": "Sign in with Google",
+    "microsoft": "Sign in with Microsoft",
+    "linkedin": "Sign in with LinkedIn",
+    "browser": "password saved in the job-agent Chrome",
+    "code": "code sent to your email",
+}
+
+
+def describe(domain: str, entry: dict) -> str:
+    how = METHODS.get(entry.get("method", ""), entry.get("note") or "sign-in method not recorded")
+    if entry.get("confirmed") is False:
+        how += ", account not confirmed yet"
+    return f"{domain}  |  {how}"
+
+
+def _osascript(script: str, *args: str) -> str:
+    return subprocess.run(["osascript", "-e", script, *args], capture_output=True, text=True).stdout.strip()
+
+
+def pick(ask=_osascript, kr=None) -> int:
+    """The user's own window onto their logins. The password goes to the clipboard, never to stdout."""
+    rows = {describe(d, e): (d, e) for d, e in sorted(load_index().items())}
+    if not rows:
+        ask('display dialog "No job accounts are saved yet." buttons {"OK"} default button 1')
+        return 1
+    choice = ask('on run argv\nset r to choose from list argv with title "Job Logins" with prompt '
+                 '"Pick a site. Its password is copied for 60 seconds and the site opens." OK button name "Open"\n'
+                 'if r is false then return ""\nreturn item 1 of r\nend run', *rows)
+    if choice not in rows:
+        return 1
+    domain, entry = rows[choice]
+    found = lookup(domain, kr)
+    if found:
+        copy_to_clipboard(found[1], 60)
+    how = "Password copied. Paste it within 60 seconds." if found else describe(domain, entry).split("  |  ")[1]
+    ask('on run argv\ndisplay dialog (item 1 of argv) with title "Job Logins" buttons {"OK"} default button 1\nend run',
+        f"{domain}\n\nEmail: {entry.get('email', '')}\n{how}")
+    subprocess.run(["open", entry.get("url") or f"https://{domain}/"])
+    return 0
 
 
 def lookup(domain: str, kr=None) -> tuple[str, str] | None:
@@ -142,7 +197,8 @@ def known(domain: str, tracker: str | None = None, kr=None) -> dict:
                 has_pw = bool(kr.get_password(SERVICE_PREFIX + domain, entry["email"]))
             except Exception:  # no usable keyring backend: treat as no password
                 has_pw = False
-        return {"known": True, "source": "keychain" if has_pw else "index", "has_password": has_pw}
+        return {"known": True, "source": "keychain" if has_pw else "index", "has_password": has_pw,
+                "method": entry.get("method"), "confirmed": entry.get("confirmed", True)}
     if tracker and Path(tracker).exists():
         with open(tracker, newline="", encoding="utf-8") as fh:
             for row in csv.DictReader(fh):
@@ -294,6 +350,16 @@ def type_secret(domain: str, field: str, selector: str, fragment: str, port: int
             raise Refused("typed, but the box does not hold the whole value (length limit or page script)")
 
 
+def use_python_with_keyring() -> None:
+    """Homebrew's python3 comes first on the night run's PATH and has no keyring; macOS's own may."""
+    mac = "/usr/bin/python3"
+    if sys.platform != "darwin" or importlib.util.find_spec("keyring") or os.environ.get("JOB_AGENT_REEXEC"):
+        return
+    if subprocess.run([mac, "-c", "import keyring"], capture_output=True).returncode == 0:
+        os.environ["JOB_AGENT_REEXEC"] = "1"
+        os.execv(mac, [mac, str(Path(__file__).resolve()), *sys.argv[1:]])
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -317,6 +383,12 @@ def main(argv: list[str] | None = None) -> int:
     p_ans.add_argument("domain")
     p_ans.add_argument("--count", type=int, default=3)
     p_ans.add_argument("--replace", action="store_true")
+    p_rec = sub.add_parser("record")
+    p_rec.add_argument("domain")
+    p_rec.add_argument("--method", required=True, choices=sorted(METHODS))
+    p_rec.add_argument("--email", required=True)
+    p_rec.add_argument("--url", help="the site's sign-in page")
+    sub.add_parser("pick")
     sub.add_parser("list")
     p_known = sub.add_parser("known")
     p_known.add_argument("domain")
@@ -327,7 +399,18 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(load_index(), indent=2, sort_keys=True))
         return 0
 
+    if args.cmd == "pick":
+        return pick()
+
     domain = normalize_domain(args.domain)
+    if args.cmd == "record":
+        if args.url and not host_allowed(args.url, domain):
+            print(f"--url must be https on {domain}", file=sys.stderr)
+            return 1
+        update_entry(domain, email=args.email, method=args.method, confirmed=True,
+                     **({"url": args.url} if args.url else {}))
+        print(f"recorded: {domain}, {METHODS[args.method]}")
+        return 0
     if args.cmd == "type":
         try:
             type_secret(domain, args.field, args.selector, args.tab, args.port)
@@ -371,4 +454,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    use_python_with_keyring()
     sys.exit(main())

@@ -73,6 +73,39 @@ class PortalCredsTests(unittest.TestCase):
         path.write_text("company,role,req_id,link,date,resume_used,status,receipt_id,notes\n" + rows)
         return str(path)
 
+    def test_replaced_password_is_kept(self):
+        kr = FakeKeyring()
+        pc.store("a.com", "me@x.com", "first", kr)
+        pc.store("a.com", "me@x.com", "second", kr)
+        self.assertEqual(pc.lookup("a.com", kr), ("me@x.com", "second"))
+        self.assertEqual(kr.get_password("job-agent:a.com", "me@x.com (previous)"), "first")
+
+    def test_record_confirms_and_keeps_created(self):
+        pc.store("a.com", "me@x.com", "pw", FakeKeyring())
+        self.assertIn("not confirmed", pc.describe("a.com", pc.load_index()["a.com"]))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(pc.main(["record", "a.com", "--method", "password", "--email", "me@x.com"]), 0)
+        self.assertNotIn("not confirmed", pc.describe("a.com", pc.load_index()["a.com"]))
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(pc.main(["record", "a.com", "--method", "google", "--email", "m", "--url", "https://b.com/"]), 1)
+
+    def test_pick_copies_without_printing(self):
+        kr = FakeKeyring()
+        pc.store("a.com", "me@x.com", "s3cret-value", kr)
+        shown = []
+
+        def ask(script, *args):
+            shown.append(args)
+            return args[0]
+
+        out = io.StringIO()
+        with mock.patch.object(pc, "copy_to_clipboard") as copy, mock.patch.object(pc.subprocess, "run") as run, \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(pc.pick(ask, kr), 0)
+        copy.assert_called_once_with("s3cret-value", 60)
+        self.assertEqual(run.call_args[0][0], ["open", "https://a.com/"])
+        self.assertNotIn("s3cret-value", out.getvalue() + repr(shown))
+
     def test_known_tracker_hit_is_exact_host(self):
         tracker = self.write_tracker("https://Acme.wd5.myworkdayjobs.com/en-US/careers/job/R1", "not a url")
         self.assertEqual(pc.known("acme.wd5.myworkdayjobs.com", tracker, kr=FakeKeyring()),
@@ -83,10 +116,10 @@ class PortalCredsTests(unittest.TestCase):
         kr = FakeKeyring()
         pc.store("acme.example.com", "user@example.com", "S3cret-Value-123", kr=kr)
         self.assertEqual(pc.known("acme.example.com", kr=kr),
-                         {"known": True, "source": "keychain", "has_password": True})
+                         {"known": True, "source": "keychain", "has_password": True, "method": "password", "confirmed": False})
         kr.store.clear()
         self.assertEqual(pc.known("acme.example.com", kr=kr),
-                         {"known": True, "source": "index", "has_password": False})
+                         {"known": True, "source": "index", "has_password": False, "method": "password", "confirmed": False})
 
     def test_known_unknown_host_exits_1(self):
         tracker = self.write_tracker("https://boards.greenhouse.io/acme/jobs/1")
@@ -107,7 +140,7 @@ class PortalCredsTests(unittest.TestCase):
                 self.assertEqual(pc.main(["known", "acme.example.com"]), 0)
                 self.assertEqual(pc.main(["known", "jobs.lever.co", "--tracker", tracker]), 0)
         out = [json.loads(line) for line in buf.getvalue().splitlines()]
-        self.assertEqual(out, [{"known": True, "source": "index", "has_password": False},
+        self.assertEqual(out, [{"known": True, "source": "index", "has_password": False, "method": "password", "confirmed": False},
                                {"known": True, "source": "tracker", "has_password": False}])
         self.assertNotIn("S3cret", buf.getvalue())
 
